@@ -1,0 +1,66 @@
+From 8fe1b24425be3edcc33b30369c6a04ba144f1a76 Mon Sep 17 00:00:00 2001
+From: Mateusz Guzik <mjguzik@gmail.com>
+Date: Thu, 13 Jun 2024 10:26:37 +0200
+Subject: [PATCH 057/201] x86/CPU/AMD: Always inline amd_clear_divider()
+
+The routine is used on syscall exit and on non-AMD CPUs is guaranteed to
+be empty.
+
+It probably does not need to be a function call even on CPUs which do need the
+mitigation.
+
+  [ bp: Make sure it is always inlined so that noinstr marking works. ]
+
+Signed-off-by: Mateusz Guzik <mjguzik@gmail.com>
+Signed-off-by: Borislav Petkov (AMD) <bp@alien8.de>
+Link: https://lore.kernel.org/r/20240613082637.659133-1-mjguzik@gmail.com
+---
+ arch/x86/include/asm/processor.h | 12 +++++++++++-
+ arch/x86/kernel/cpu/amd.c        | 11 -----------
+ 2 files changed, 11 insertions(+), 12 deletions(-)
+
+diff --git a/arch/x86/include/asm/processor.h b/arch/x86/include/asm/processor.h
+index 191f1d8f0506..86c945919f0c 100644
+--- a/arch/x86/include/asm/processor.h
++++ b/arch/x86/include/asm/processor.h
+@@ -683,7 +683,17 @@ extern u16 get_llc_id(unsigned int cpu);
+ #ifdef CONFIG_CPU_SUP_AMD
+ extern u32 amd_get_nodes_per_socket(void);
+ extern u32 amd_get_highest_perf(void);
+-extern void amd_clear_divider(void);
++
++/*
++ * Issue a DIV 0/1 insn to clear any division data from previous DIV
++ * operations.
++ */
++static __always_inline void amd_clear_divider(void)
++{
++	asm volatile(ALTERNATIVE("", "div %2\n\t", X86_BUG_DIV0)
++		     :: "a" (0), "d" (0), "r" (1));
++}
++
+ extern void amd_check_microcode(void);
+ #else
+ static inline u32 amd_get_nodes_per_socket(void)	{ return 0; }
+diff --git a/arch/x86/kernel/cpu/amd.c b/arch/x86/kernel/cpu/amd.c
+index 509615336e0a..20f04e181996 100644
+--- a/arch/x86/kernel/cpu/amd.c
++++ b/arch/x86/kernel/cpu/amd.c
+@@ -1412,14 +1412,3 @@ void amd_check_microcode(void)
+ {
+ 	on_each_cpu(zenbleed_check_cpu, NULL, 1);
+ }
+-
+-/*
+- * Issue a DIV 0/1 insn to clear any division data from previous DIV
+- * operations.
+- */
+-void noinstr amd_clear_divider(void)
+-{
+-	asm volatile(ALTERNATIVE("", "div %2\n\t", X86_BUG_DIV0)
+-		     :: "a" (0), "d" (0), "r" (1));
+-}
+-EXPORT_SYMBOL_GPL(amd_clear_divider);
+-- 
+2.43.0
+
